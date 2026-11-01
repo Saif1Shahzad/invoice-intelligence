@@ -19,6 +19,7 @@ export function createClient(base:string) {
     listDocuments:async(limit=50,offset=0)=>{const r=await req<{documents:ApiDocument[]}>(`/v1/documents?limit=${limit}&offset=${offset}`);if(!Array.isArray(r.documents))throw new Error('Unexpected document response.');return r.documents},
     uploadDocument:async(file:File)=>{const fd=new FormData();fd.append('file',file);return req<ApiDocument>('/v1/documents',{method:'POST',headers:{'Idempotency-Key':crypto.randomUUID()},body:fd})},
     processDocument:(id:string)=>req<{document:ApiDocument}>(doc(id)+'/process',{method:'POST'}),
+    retryDocument:async(id:string,textFailed:boolean)=>{if(textFailed)return req(doc(id)+'/retry',{method:'POST'});try{return await req(doc(id)+'/extract/retry',{method:'POST'})}catch(e){if(e instanceof ApiError&&e.status===409)return req(doc(id)+'/extract',{method:'POST'});throw e}},
     getDocument:(id:string)=>req<ApiDocument>(doc(id)),getReview:(id:string)=>req<ApiReview>(doc(id)+'/review'),getHistory:(id:string)=>req<ApiHistory>(doc(id)+'/review/history'),getMatching:(id:string)=>req<ApiMatching>(doc(id)+'/matching'),
     saveReview:(id:string,body:ReviewUpdate)=>req<ApiReview>(doc(id)+'/review',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}),
     decideReview:(id:string,body:ReviewDecision)=>req<ApiReview>(doc(id)+'/review/decision',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}),

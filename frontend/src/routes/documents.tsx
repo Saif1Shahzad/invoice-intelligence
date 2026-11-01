@@ -27,7 +27,10 @@ const TYPES = [{ v: "all", l: "All types" }, { v: "application/pdf", l: "PDF" },
 function Documents() {
   const ref = useRef<HTMLDivElement>(null);
   const { rows, live, available, error } = useRows();
-  const { mode, client } = useApp();
+  const { mode, client, liveDocs, refreshLive } = useApp();
+  const [retrying,setRetrying]=useState<string|null>(null);
+  const [retryError,setRetryError]=useState("");
+  const retry=async(id:string)=>{if(!client)return;setRetrying(id);setRetryError("");try{await client.retryDocument(id,liveDocs.find(d=>d.id===id)?.job?.status==="failed");refreshLive()}catch(e){setRetryError(e instanceof Error?e.message:String(e))}finally{setRetrying(null)}};
   const [q, setQ] = useState("");
   const [status, setStatus] = useState("all");
   const [type, setType] = useState("all");
@@ -58,6 +61,7 @@ function Documents() {
           </>
         }
       />
+      {retryError&&<p role="alert" className="mb-3 text-sm text-destructive">{retryError}</p>}
       {live && !available ? <BackendNotConnected what="The document list" /> : (
         <Panel>
           <div className="flex flex-col gap-3 border-b border-border p-3 md:flex-row md:items-center">
@@ -95,6 +99,7 @@ function Documents() {
                     <td className="px-4 py-3">
                       <Link to="/review/$id" params={{ id: r.id }} className="font-medium hover:text-primary">{r.vendor ?? r.filename}</Link>
                       <div className="text-xs text-muted-foreground">{r.filename}</div>
+                      {live && r.status === "failed" && <button disabled={retrying!==null} onClick={()=>retry(r.id)} className="mt-2 block text-xs font-medium text-primary underline disabled:opacity-50">{retrying===r.id?"Retrying…":"Retry processing"}</button>}
                       {r.error && <div className="mt-1 max-w-md text-xs text-destructive">{r.error}</div>}
                     </td>
                     <td className="hidden px-4 py-3 text-xs uppercase text-muted-foreground md:table-cell">{r.media_type.split("/")[1]}</td>
