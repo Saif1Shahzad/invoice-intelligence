@@ -1,6 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMemo, useRef, useState } from "react";
-import { Search, Upload, Download } from "lucide-react";
+import type { ApiDocument } from "@/lib/api/types";
+import { Search, Upload, Download, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { PageHeader, Panel, StatusBadge, BackendNotConnected } from "@/components/bits";
@@ -31,6 +32,12 @@ function Documents() {
   const [retrying,setRetrying]=useState<string|null>(null);
   const [retryError,setRetryError]=useState("");
   const retry=async(id:string)=>{if(!client)return;setRetrying(id);setRetryError("");try{await client.retryDocument(id,liveDocs.find(d=>d.id===id)?.job?.status==="failed");refreshLive()}catch(e){setRetryError(e instanceof Error?e.message:String(e))}finally{setRetrying(null)}};
+  const [trashView,setTrashView]=useState(false);
+  const [trashDocs,setTrashDocs]=useState<ApiDocument[]>([]);
+  const [deleting,setDeleting]=useState<string|null>(null);
+  const loadTrash=async()=>{if(client)try{setTrashDocs(await client.listTrash())}catch(e){setRetryError(String(e))}};
+  const remove=async(id:string,name:string)=>{if(!client||!window.confirm(`Move "${name}" to Trash? It will be removed from your dashboard and exports. You can restore it later; files and review history are retained.`))return;setDeleting(id);try{await client.deleteDocument(id);refreshLive()}catch(e){setRetryError(String(e))}finally{setDeleting(null)}};
+  const restore=async(id:string)=>{if(!client)return;setDeleting(id);try{await client.restoreDocument(id);await loadTrash();refreshLive()}catch(e){setRetryError(String(e))}finally{setDeleting(null)}};
   const [q, setQ] = useState("");
   const [status, setStatus] = useState("all");
   const [type, setType] = useState("all");
@@ -50,6 +57,7 @@ function Documents() {
         sub={`${filtered.length} of ${rows.length} shown`}
         actions={
           <>
+            {live && available && client && <Button variant="outline" onClick={()=>{setTrashView(!trashView);if(!trashView)void loadTrash()}}>{trashView?"Back to documents":"Trash"}</Button>}
             {live && available && client && (
               <>
                 <Button variant="outline" asChild><a href={client.exportUrl("xlsx")}><Download className="mr-1.5 h-4 w-4" />Download Excel</a></Button>
@@ -62,7 +70,7 @@ function Documents() {
         }
       />
       {retryError&&<p role="alert" className="mb-3 text-sm text-destructive">{retryError}</p>}
-      {live && !available ? <BackendNotConnected what="The document list" /> : (
+      {trashView ? <Panel><div className="p-4"><h2 className="mb-2 text-lg">Trash</h2><p className="mb-4 text-sm text-muted-foreground">Removed from your dashboard and exports. Files and review history are retained until restored.</p>{trashDocs.map(d=><div key={d.id} className="flex items-center justify-between gap-3 border-t py-3"><span className="text-sm">{d.filename}</span><Button variant="outline" disabled={deleting!==null} onClick={()=>restore(d.id)}>Restore</Button></div>)}{!trashDocs.length&&<p className="text-sm">Trash is empty.</p>}</div></Panel> : live && !available ? <BackendNotConnected what="The document list" /> : (
         <Panel>
           <div className="flex flex-col gap-3 border-b border-border p-3 md:flex-row md:items-center">
             <div className="relative flex-1">
@@ -90,7 +98,7 @@ function Documents() {
                   <th className="hidden px-4 py-2 font-medium md:table-cell">Pages</th>
                   <th className="hidden px-4 py-2 font-medium lg:table-cell">Uploaded</th>
                   <th className="px-4 py-2 font-medium">Status</th>
-                  <th className="px-4 py-2 text-right font-medium">Total</th>
+                  <th className="px-4 py-2 text-right font-medium">Total</th>{live&&<th className="px-4 py-2 font-medium">Actions</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
@@ -106,10 +114,10 @@ function Documents() {
                     <td className="hidden px-4 py-3 md:table-cell">{r.page_count ?? "—"}</td>
                     <td className="hidden px-4 py-3 text-xs text-muted-foreground lg:table-cell">{fmtDate(r.created_at)}</td>
                     <td className="px-4 py-3"><StatusBadge status={r.status} /></td>
-                    <td className="px-4 py-3 text-right font-mono">{r.total ?? "—"}</td>
+                    <td className="px-4 py-3 text-right font-mono">{r.total ?? "—"}</td>{live&&<td className="px-4 py-3"><button disabled={deleting!==null} onClick={()=>remove(r.id,r.filename)} aria-label={`Delete ${r.filename}`} className="flex items-center gap-1 text-xs text-destructive disabled:opacity-50"><Trash2 size={14}/>Delete</button></td>}
                   </tr>
                 ))}
-                {!filtered.length && <tr><td colSpan={6} className="px-4 py-10 text-center text-muted-foreground">No documents match these filters.</td></tr>}
+                {!filtered.length && <tr><td colSpan={live?7:6} className="px-4 py-10 text-center text-muted-foreground">No documents match these filters.</td></tr>}
               </tbody>
             </table>
           </div>

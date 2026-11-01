@@ -172,12 +172,22 @@ def create_app(settings=None):
 
     @application.get('/v1/documents')
     def list_documents(request: Request, limit: Annotated[int, Query(ge=1, le=100)] = 25,
-                       offset: Annotated[int, Query(ge=0)] = 0):
+                       offset: Annotated[int, Query(ge=0)] = 0, trash: bool = False):
         store = request.app.state.store
-        documents=store.list_documents(limit,offset)
+        documents=store.list_documents(limit,offset,trash=trash)
         matching=MatchingStore(store).summaries([d['id'] for d in documents])
         return {'documents': [public_document(store, d, include_result=False) |
                               {'matching_summary':matching[d['id']]} for d in documents]}
+
+    @application.delete('/v1/documents/{document_id}')
+    def trash_document(document_id: str, request: Request):
+        principal=getattr(request.state,'principal',None)
+        return request.app.state.store.trash_document(document_id,principal['name'] if principal else 'Local user')
+
+    @application.post('/v1/documents/{document_id}/restore')
+    def restore_document(document_id: str, request: Request):
+        principal=getattr(request.state,'principal',None)
+        return request.app.state.store.trash_document(document_id,principal['name'] if principal else 'Local user',restore=True)
 
     @application.get('/v1/documents/{document_id}')
     def get_document(document_id: str, request: Request):
@@ -281,6 +291,8 @@ def create_app(settings=None):
     @application.get('/v1/review-time-report')
     def timing_report(request: Request):
         import statistics
+import utils.transport
+import utils.session
         sessions=OperationsStore(request.app.state.store).sessions()
         result={}
         for kind in ['human','automated_demo']:

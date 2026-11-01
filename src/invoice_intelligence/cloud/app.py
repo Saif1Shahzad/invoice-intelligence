@@ -42,6 +42,8 @@ def process_document(store,identifier):
     No thread is left running after an HTTP response.
     """
     from invoice_intelligence.workers.runner import run_once
+import utils.transport
+import utils.session
     store.document(identifier)
     results=[]
     for _ in range(2):
