@@ -10,12 +10,15 @@ class ExportStore:
 
     def approved(self,document_id=None):
         with self.base.transaction() as c:
+            self.base.ensure_trash(c)
+            trashed={r["document_id"] for r in c.execute("SELECT document_id FROM document_trash")}
             snapshot=MatchingStore(self.base).profiles(c)
             rows=c.execute('''SELECT r.* FROM review_heads h JOIN review_revisions r ON
                 r.document_id=h.document_id AND r.revision=h.revision WHERE r.status='approved'
                 ORDER BY r.document_id''').fetchall()
             records=[];excluded=[]
             for row in rows:
+                if row["document_id"] in trashed:continue
                 if document_id is not None and row['document_id']!=document_id: continue
                 if row['document_id'] not in snapshot[0]:
                     excluded.append(row['document_id']);continue

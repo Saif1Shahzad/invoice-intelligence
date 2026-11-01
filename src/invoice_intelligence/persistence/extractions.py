@@ -91,7 +91,8 @@ class ExtractionStore:
             if self.provider=='groq':
                 last=connection.execute("SELECT MAX(a.started_at) FROM extraction_attempts a JOIN extraction_jobs j ON a.job_id=j.id WHERE j.provider='groq'").fetchone()[0]
                 if last is not None and now-last<self.settings.groq_min_interval:return None
-            rows = connection.execute("SELECT * FROM extraction_jobs WHERE provider=? AND extractor_version=? AND ((status='queued' AND retry_after<=?) OR (status='processing' AND lease_until<?)) AND (? IS NULL OR document_id=?) ORDER BY created_at", (self.provider,self.version,now,now,document_id,document_id)).fetchall()
+            self.base.ensure_trash(connection)
+            rows = connection.execute("SELECT * FROM extraction_jobs WHERE NOT EXISTS (SELECT 1 FROM document_trash t WHERE t.document_id=extraction_jobs.document_id) AND provider=? AND extractor_version=? AND ((status='queued' AND retry_after<=?) OR (status='processing' AND lease_until<?)) AND (? IS NULL OR document_id=?) ORDER BY created_at", (self.provider,self.version,now,now,document_id,document_id)).fetchall()
             for row in rows:
                 if row["status"] == "processing":
                     connection.execute("UPDATE extraction_attempts SET status='lease_expired',finished_at=? WHERE token=? AND status='processing'", (now,row["lease_token"]))

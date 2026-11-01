@@ -118,6 +118,9 @@ class Store:
                 if row and row["sha256"] != digest:
                     raise DocumentError("idempotency_conflict", "This Idempotency-Key was used with different file bytes.", 409)
             row = connection.execute("SELECT id FROM documents WHERE sha256=?", (digest,)).fetchone()
+            self.ensure_trash(connection)
+            if row and connection.execute('SELECT 1 FROM document_trash WHERE document_id=?',(row['id'],)).fetchone():
+                raise DocumentError('document_in_trash','This document is in Trash. Restore it before uploading the same file again.',409)
             return row["id"] if row else None
 
     def register(self, *, digest, filename, media_type, size_bytes, page_count, original_key, key=None):
@@ -153,15 +156,29 @@ class Store:
                 finished_at,status,error_code,elapsed_seconds FROM job_attempts WHERE job_id=? ORDER BY attempt""", (row["job_id"],))]
             return result
 
-    def list_documents(self, limit=25, offset=0):
+    def ensure_trash(self, connection):
+        connection.execute("CREATE TABLE IF NOT EXISTS document_trash (document_id TEXT PRIMARY KEY, deleted_at DOUBLE PRECISION NOT NULL, actor TEXT NOT NULL)")
+
+    def trash_document(self, document_id, actor, restore=False):
+        self.document(document_id)
+        with self.transaction() as c:
+            self.ensure_trash(c)
+            if restore:c.execute('DELETE FROM document_trash WHERE document_id=?',(document_id,))
+            else:c.execute('INSERT OR IGNORE INTO document_trash(document_id,deleted_at,actor) VALUES (?,?,?)',(document_id,time.time(),actor))
+        return {'id':document_id,'trashed':not restore}
+
+    def list_documents(self, limit=25, offset=0, trash=False):
         with self.connect() as connection:
-            ids = [r["id"] for r in connection.execute("SELECT id FROM documents ORDER BY created_at DESC LIMIT ? OFFSET ?", (limit, offset))]
+            self.ensure_trash(connection)
+            predicate='EXISTS' if trash else 'NOT EXISTS'
+            ids = [r["id"] for r in connection.execute(f"SELECT id FROM documents WHERE {predicate} (SELECT 1 FROM document_trash t WHERE t.document_id=documents.id) ORDER BY created_at DESC LIMIT ? OFFSET ?", (limit, offset))]
         return [self.document(identifier) for identifier in ids]
 
     def claim(self,document_id=None):
         now = time.time()
         with self.transaction() as connection:
-            rows = connection.execute("SELECT * FROM jobs WHERE (status='queued' OR (status='processing' AND lease_until<?)) AND (? IS NULL OR document_id=?) ORDER BY created_at", (now,document_id,document_id)).fetchall()
+            self.ensure_trash(connection)
+            rows = connection.execute("SELECT * FROM jobs WHERE NOT EXISTS (SELECT 1 FROM document_trash t WHERE t.document_id=jobs.document_id) AND (status='queued' OR (status='processing' AND lease_until<?)) AND (? IS NULL OR document_id=?) ORDER BY created_at", (now,document_id,document_id)).fetchall()
             for row in rows:
                 if row["status"] == "processing":
                     connection.execute("UPDATE job_attempts SET status='lease_expired',finished_at=? WHERE token=? AND status='processing'", (now, row["lease_token"]))
